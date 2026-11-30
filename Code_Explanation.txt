@@ -1,0 +1,310 @@
+================================================================================
+AI-BASED SIGN-LANGUAGE-TO-TEXT AND VOICE TRANSLATOR
+PROJECT CODE ARCHITECTURE & DETAILED FILE EXPLANATION
+================================================================================
+
+PROJECT OVERVIEW:
+-----------------
+This prototype implements an end-to-end Computer Vision and Natural Language
+Processing pipeline designed according to the project specifications:
+
+Pipeline Stages:
+  [Webcam] -> [OpenCV Video] -> [MediaPipe Landmark Extraction] ->
+  [Feature Processing] -> [Gesture Recognition Engine] ->
+  [Word / Gloss Sequence Generator] -> [NLP Sentence Synthesizer] ->
+  [Text Output Display] -> [Text-to-Speech (TTS) Voice Engine]
+
+The prototype showcases:
+  1. Live real-time webcam feed display.
+  2. 21-point hand tracking lines and skeletal joints (MediaPipe).
+  3. Recognition of sign language gestures (e.g., HELLO, THANK YOU, YES, NO,
+     WATER, I LOVE YOU, PEACE, OK, HELP, YOU).
+  4. Accumulation and sequencing of recognized words (2 to 3+ words).
+  5. Natural language sentence formation from sign glosses.
+  6. Real-time spoken voice synthesis (Text-to-Speech).
+  7. Modern Streamlit frontend dashboard + Standalone OpenCV desktop runner.
+
+SYSTEM REQUIREMENTS & PYTHON VERSION COMPATIBILITY:
+--------------------------------------------------
+  - Supported Operating Systems: Windows 10 / Windows 11 (64-bit).
+  - Exact Python Version Needed: Python 3.10.x, Python 3.11.x, Python 3.12.x, or Python 3.13.x (64-bit).
+    * Recommended Versions: Python 3.11.x or 3.12.x (Python 3.10 & 3.13+ fully supported).
+    * Installation Note: When installing Python on any new system, ensure the box 
+      "Add Python to PATH" is checked during setup.
+  - Cross-System Compatibility:
+    * The project is pre-configured with cross-version wheel resolution in requirements.txt 
+      and dual MediaPipe API support (mp.solutions for Python 3.10-3.12 & mp.tasks for Python 3.13+).
+    * You can download/transfer this project folder to ANY system with Python 3.10 - 3.13+, 
+      double-click 'installer.bat', and it will automatically set up the virtual environment,
+      install all required packages, and launch the application seamlessly.
+
+
+
+================================================================================
+DIRECTORY & FILE STRUCTURE:
+================================================================================
+
+Project Code/
+│
+├── installer.bat               <- 1-Click Setup & Launcher (Creates .venv, installs packages & runs app)
+├── app.py                      <- Main Streamlit Web Application Frontend
+├── standalone_tracker.py       <- Standalone Desktop OpenCV Window Application
+├── Code_Explanation.txt        <- Comprehensive documentation of every code file
+├── requirements.txt            <- Python dependencies specification
+├── run_app.bat                 <- 1-Click launcher for Streamlit Frontend
+├── run_standalone.bat          <- 1-Click launcher for OpenCV Desktop Window
+│
+├── src/                        <- Modular Core Python Package
+│   ├── __init__.py             <- Package initializer & export registry
+│   ├── camera.py               <- Webcam acquisition & FPS manager
+│   ├── hand_tracker.py         <- MediaPipe hand tracking & landmark extractor
+│   ├── gesture_recognizer.py   <- Sign gesture classifier & word sequence builder
+│   ├── nlp_engine.py           <- Gloss-to-Sentence NLP translator
+│   ├── tts_engine.py           <- Non-blocking Text-to-Speech voice engine
+│   └── utils.py                <- Geometry math helpers & HUD visual styling
+│
+└── data/                       <- Data & Vocabulary Directory
+    ├── vocabulary.json         <- Catalog of gestures, hand shapes & sample phrases
+    ├── dataset_collector.py    <- Utility to record landmark sequences (.npy) for GRU
+    └── sample_gestures/        <- Directory structure for saved landmark sequences
+
+
+================================================================================
+DETAILED EXPLANATION OF EVERY FILE:
+================================================================================
+
+--------------------------------------------------------------------------------
+1. app.py
+--------------------------------------------------------------------------------
+Purpose:
+  Main user-facing frontend dashboard built using Streamlit.
+What it does:
+  - Renders a modern cyberpunk/slate dark-themed graphical user interface.
+  - Sidebar Controls:
+    * "Start Webcam Stream" toggle to start and stop camera processing cleanly.
+    * Camera Device Index selector (0, 1, etc.).
+    * Sliders for MediaPipe detection confidence and tracking confidence.
+    * Debounce stabilization frames slider.
+    * Toggle for Auto-Speak Voice Speech and speech rate speed (WPM).
+    * Collapsible "Gesture Guide (Cheat Sheet)" showing how to perform each sign.
+  - Video Stream Section:
+    * Displays the real-time webcam video stream with hand skeleton lines,
+      joints, bounding boxes, and handedness tags.
+  - Translation Dashboard Section:
+    * Live Metric Cards: Displays the currently recognized sign and camera FPS.
+    * Word Sequence Generator: Displays recognized words accumulated sequentially
+      as colorful badges (e.g., [HELLO] [THANK YOU] [WATER]).
+    * Action Controls: "Clear All", "Undo Last", and "Speak Now" buttons.
+    * NLP Synthesized Sentence Card: Displays the grammatically formed sentence.
+    * Recognition History Log: Shows timestamped recent recognitions.
+
+--------------------------------------------------------------------------------
+2. standalone_tracker.py
+--------------------------------------------------------------------------------
+Purpose:
+  High-performance standalone desktop OpenCV application.
+What it does:
+  - Runs directly via native OpenCV (no browser required) for ultra-low latency.
+  - Captures camera frames and runs MediaPipe hand tracking in real-time.
+  - Renders glowing neon hand tracking lines and joints over detected hands.
+  - Overlays a heads-up display (HUD):
+    * Top header with FPS and detected hands count.
+    * Top-right active sign detection box with confidence score.
+    * Bottom translation banner showing accumulated words and NLP sentence.
+  - Hotkey Controls:
+    * 's' : Speaks the current translated sentence aloud.
+    * 'c' : Clears the accumulated word sequence.
+    * 'q' : Exits the application cleanly.
+
+--------------------------------------------------------------------------------
+3. src/camera.py
+--------------------------------------------------------------------------------
+Purpose:
+  Hardware camera acquisition and video stream management.
+What it does:
+  - Encapsulates OpenCV's VideoCapture with automatic backend selection
+    (cv2.CAP_DSHOW DirectShow on Windows for fastest access, with standard fallback).
+  - Configures camera resolution (default 640x480 for optimal performance).
+  - Flips video frames horizontally (mirror mode) so user movements feel natural.
+  - Calculates smoothed real-time Frames Per Second (FPS).
+  - Provides clean resource allocation and release methods (`start`, `read_frame`,
+    `release`, plus Python context manager `__enter__` / `__exit__`).
+
+--------------------------------------------------------------------------------
+4. src/hand_tracker.py
+--------------------------------------------------------------------------------
+Purpose:
+  MediaPipe hand landmark tracking and feature extraction engine.
+What it does:
+  - Initializes Google MediaPipe Hands solution.
+  - Extracts 21 3D hand landmarks per detected hand (Wrist, Thumb joints,
+    Index joints, Middle joints, Ring joints, and Pinky joints).
+  - Draws skeletal connection lines and landmark circles with custom neon styling.
+  - Extracts structured hand information:
+    * Normalized (x, y, z) coordinates.
+    * Absolute pixel screen coordinates.
+    * Hand bounding boxes with padded margins.
+    * Handedness identification ('Left' vs 'Right') and tracking confidence.
+  - Evaluates finger extension states: Computes a 5-element boolean array
+    [thumb, index, middle, ring, pinky] to determine which fingers are open vs closed.
+  - Flattens landmarks into a 63-element feature vector (21 * 3) per hand,
+    fully ready for temporal sequence caching and GRU neural network input.
+
+--------------------------------------------------------------------------------
+5. src/gesture_recognizer.py
+--------------------------------------------------------------------------------
+Purpose:
+  Gesture recognition engine and multi-word phrase accumulator.
+What it does:
+  - Classifies hand landmark configurations into recognized sign glosses:
+    * "HELLO"       : Open palm, all 5 fingers upright and spread.
+    * "THANK YOU"   : Open flat hand, fingers held closely together.
+    * "YES"         : Closed fist (or thumb-up agreement).
+    * "NO"          : Thumb, index, and middle pinched/touching together.
+    * "I LOVE YOU"  : Thumb, index, and pinky extended; middle and ring curled down.
+    * "WATER"       : 'W' handshape (Index, Middle, Ring extended; Pinky curled).
+    * "PEACE"       : Index and Middle fingers in V-shape; other fingers curled.
+    * "OK"          : Thumb and Index tips touch to form a loop; others extended.
+    * "HELP"        : Closed fist with thumb pointing upward.
+    * "YOU"         : Index finger extended pointing forward.
+  - Implements a Debounce Filter: Requires a gesture to remain stable for N
+    consecutive frames before confirming, eliminating erratic camera jitter.
+  - Manages Word Sequence Buffer: Appends confirmed words into an ongoing sequence
+    (e.g., ["HELLO", "THANK YOU"] or ["WATER", "HELP"]) with cooldown protection
+    so words are not spammed while holding a gesture.
+
+--------------------------------------------------------------------------------
+6. src/nlp_engine.py
+--------------------------------------------------------------------------------
+Purpose:
+  Natural Language Processing layer (Stage 7 of project specification).
+What it does:
+  - Takes an input list of raw sign glosses/words and transforms them into
+    fluent, grammatically natural English sentences.
+  - Matches idiomatic sign language combinations:
+    * ["HELLO", "THANK YOU"] -> "Hello, thank you!"
+    * ["WATER", "HELP"]      -> "I need help getting water."
+    * ["YES", "THANK YOU"]   -> "Yes, thank you."
+    * ["I LOVE YOU"]         -> "I love you!"
+    * ["WATER"]              -> "Could I please have some water?"
+  - Provides a generic grammar synthesis fallback for arbitrary sequences
+    (applying proper word capitalization, comma separation, and terminal punctuation).
+  - Serves as the designated integration bridge for future T5/Transformer models.
+
+--------------------------------------------------------------------------------
+7. src/tts_engine.py
+--------------------------------------------------------------------------------
+Purpose:
+  Text-to-Speech voice synthesis module (Stage 9 of project specification).
+What it does:
+  - Integrates Microsoft SAPI5 speech synthesis via pyttsx3.
+  - Operates using a non-blocking background worker thread and thread-safe queue.
+  - Guarantees that audio playback NEVER freezes or stutters the live webcam video feed.
+  - Allows customizable speech rate (words per minute) and volume.
+  - Can vocalize individual newly recognized words or complete translated sentences.
+
+--------------------------------------------------------------------------------
+8. src/utils.py
+--------------------------------------------------------------------------------
+Purpose:
+  Mathematical helper functions, geometry calculations, and visual styling.
+What it does:
+  - `calculate_distance_2d(p1, p2)`: Euclidean distance between two 2D points.
+  - `calculate_distance_3d(p1, p2)`: Euclidean distance between two 3D points.
+  - `calculate_angle_3pts(a, b, c)`: Computes joint vertex angles in degrees.
+  - `draw_styled_box(...)`: Draws bounding boxes with sleek corner tech accents.
+  - `draw_hud_header(...)`: Renders semi-transparent HUD headers.
+  - Defines shared color palette constants (Neon Cyan, Emerald Green, Coral, etc.).
+
+--------------------------------------------------------------------------------
+9. data/vocabulary.json
+--------------------------------------------------------------------------------
+Purpose:
+  Structured JSON dictionary cataloging sign language vocabulary.
+What it does:
+  - Stores metadata for all supported signs:
+    * Sign gloss / label.
+    * Semantic category (Greeting, Politeness, Need/Request, Social, etc.).
+    * Physical hand shape description.
+    * English explanation and sample natural sentence.
+  - Contains sample multi-word phrase combinations.
+
+--------------------------------------------------------------------------------
+10. data/dataset_collector.py
+--------------------------------------------------------------------------------
+Purpose:
+  Data collection tool for recording landmark sequences for GRU model training
+  (Stage 3 & 4 of project architecture).
+What it does:
+  - Provides an automated recording loop with a 3-second visual countdown.
+  - Records 30-frame temporal sequences of 63-dimensional landmark coordinates.
+  - Automatically saves sequences as NumPy (.npy) files inside `data/sample_gestures/`
+    categorized by gesture name.
+
+--------------------------------------------------------------------------------
+11. requirements.txt
+--------------------------------------------------------------------------------
+Purpose:
+  Lists all required Python libraries:
+  - opencv-python: Video capture and computer vision operations.
+  - mediapipe: Google MediaPipe hand landmark extraction.
+  - streamlit: Interactive web application frontend.
+  - pyttsx3: Offline Text-to-Speech voice synthesis.
+  - numpy & scipy: Numerical landmark operations and feature manipulation.
+
+--------------------------------------------------------------------------------
+12. run_app.bat & run_standalone.bat
+--------------------------------------------------------------------------------
+Purpose:
+  Windows batch scripts providing 1-click execution.
+  - `run_app.bat`: Runs `streamlit run app.py`
+  - `run_standalone.bat`: Runs `python standalone_tracker.py`
+
+--------------------------------------------------------------------------------
+13. installer.bat
+--------------------------------------------------------------------------------
+Purpose:
+  Windows 1-click automated setup, package installation, and application launcher.
+What it does:
+  - Verifies Python installation on the system.
+  - Checks if a virtual environment (.venv) exists; if not, automatically creates it.
+  - Installs and verifies all dependencies from requirements.txt via pip.
+  - Automatically launches the application (standalone_tracker.py) upon completion.
+
+
+================================================================================
+HOW TO RUN THE PROTOTYPE:
+================================================================================
+
+Virtual Environment (.venv):
+  The dedicated virtual environment is created in the project root folder:
+    .\.venv
+
+Method 1: Streamlit Frontend (Recommended)
+  1. Open a terminal in the project directory.
+  2. Activate the virtual environment:
+       .\.venv\Scripts\activate
+  3. Navigate to Project Code and run:
+       cd "Project Code"
+       streamlit run app.py
+     (Or simply double-click "run_app.bat" which activates .venv automatically!)
+  4. The web browser will open at http://localhost:8501.
+  5. In the left sidebar, toggle "🔴 Enable Webcam Stream".
+  6. Hold your hand in front of the camera:
+     - MediaPipe tracking lines and joints will appear on your hands.
+     - Try gestures: HELLO (open palm), YES (fist), NO (pinch), WATER ('W' shape),
+       I LOVE YOU (thumb, index, pinky).
+     - Watch words appear in the sequence badges and form full sentences.
+     - Listen to the audio voice speaking the translation!
+
+Method 2: Standalone Desktop Window
+  1. Open a terminal in the project directory.
+  2. Activate the virtual environment:
+       .\.venv\Scripts\activate
+  3. Navigate to Project Code and run:
+       cd "Project Code"
+       python standalone_tracker.py
+     (Or simply double-click "run_standalone.bat" which activates .venv automatically!)
+  4. An OpenCV desktop window will open with live hand tracking lines and HUD.
+  5. Press 's' to speak sentence, 'c' to clear words, 'q' to quit.
+================================================================================

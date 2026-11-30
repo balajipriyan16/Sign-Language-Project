@@ -1,0 +1,709 @@
+================================================================================
+RESEARCH PAPER CONTENT & TECHNICAL REFERENCE
+Project: AI-Based Sign-Language-to-Text and Voice Translator
+Generated from Codebase Audit: 2026-11-26
+================================================================================
+
+--------------------------------------------------------------------------------
+1. PROJECT OVERVIEW
+--------------------------------------------------------------------------------
+1.1 What the Project Does and the Problem It Solves
+  In simple terms: This project is an offline-capable, real-time sign language
+  translator that watches a person's hands and upper body through a standard
+  laptop webcam, recognizes the signs they make, turns a sequence of signs into
+  a proper English sentence, and reads that sentence aloud on demand.
+
+  Precise technical detail: The system implements a modular computer-vision,
+  sequence-classification, natural language processing (NLP), and
+  text-to-speech (TTS) pipeline (`app.py`, `standalone_tracker.py`). It
+  captures mirrored 640x480 RGB frames (`src/camera.py -> class Camera`),
+  extracts 3D hand and upper-body pose landmarks using Google MediaPipe
+  (`src/hand_tracker.py -> class HandTracker`), classifies signs using either a
+  32-class stacked Gated Recurrent Unit (GRU) neural network
+  (`src/gru_recognizer.py -> class GRURecognizer`,
+  `training/build_gru_model.py -> build_gru_model()`) or a 10-class rule-based
+  geometric classifier (`src/gesture_recognizer.py -> class GestureRecognizer`),
+  synthesizes grammatical English sentences from sign glosses
+  (`src/nlp_engine.py -> class NLPEngine`, `class SentenceAccumulator`), and
+  vocalizes them asynchronously via a non-blocking TTS engine
+  (`src/tts_engine.py -> class TTSEngine`).
+
+1.2 Target Users and Real-World Use Case
+  - Primary target users: Deaf and hard-of-hearing individuals communicating
+    with non-signers in everyday settings (classrooms, clinics, service desks,
+    home environments).
+  - Real-world use case: Offline, low-cost, privacy-preserving communication on
+    a standard Windows laptop with a built-in webcam, requiring no specialized
+    sensor gloves, depth cameras, or cloud API connectivity during inference.
+
+1.3 Type of Sign Language and Recognition Scope
+  - Deep Learning Model (`GRURecognizer` + `models/label_map_full.json`):
+    Indian Sign Language (ISL), 32 isolated word/phrase classes (e.g., "Hello",
+    "Namaste", "Thank-you", "Water", "Food", "Help", "Father", "Mummy", etc.).
+  - Rule-Based Fallback (`GestureRecognizer` + `data/vocabulary.json`):
+    10 static ASL-inspired prototype signs ("HELLO", "THANK YOU", "YES", "NO",
+    "I LOVE YOU", "WATER", "PEACE", "OK", "HELP", "YOU").
+  - Scope: Isolated word/gloss recognition combined into multi-word phrases and
+    converted into sentences (`SentenceAccumulator` + `NLPEngine`). Although the
+    GRU model accepts a 30-frame temporal sequence, the current training dataset
+    (`data/Image Datas/`) consists of static images tiled across 30 frames
+    (`training/prepare_dataset_full.py -> make_sequence()`), so the trained GRU
+    currently recognizes static sign poses over a temporal window rather than
+    continuous dynamic co-articulated signing.
+
+--------------------------------------------------------------------------------
+2. SUGGESTED PAPER TITLE AND ABSTRACT
+--------------------------------------------------------------------------------
+2.1 Suggested Paper Titles
+  1. "An Offline Real-Time Indian Sign Language-to-Text and Voice Translation
+     System Using MediaPipe Landmarks and a Stacked GRU Network"
+  2. "Lightweight Landmark-Based Sign Language Recognition and Grammatical
+     Sentence Synthesis for Accessible Human-Computer Interaction"
+  3. "Bridging the Sign Language Communication Gap: Real-Time 3D Keypoint
+     Tracking, GRU Classification, and Click-to-Speak NLP Synthesis"
+
+2.2 Draft Abstract (approx. 210 words)
+  Communication between deaf or hard-of-hearing signers and non-signers
+  remains hindered by the lack of accessible, low-latency translation tools
+  that operate without specialized hardware or internet connectivity. We
+  present an offline-capable, real-time sign-language-to-text and voice
+  translation system designed for standard CPU-based personal computers. Rather
+  than processing raw video pixels with computationally expensive 3D
+  convolutional networks, our system decouples visual perception from temporal
+  classification by extracting 21 three-dimensional hand landmarks per hand
+  (126 features for two hands) alongside upper-body arm skeletal keypoints
+  using MediaPipe in continuous video tracking mode, stabilized with
+  exponential moving average (EMA) filtering and short-gap frame persistence.
+  Landmarks are normalized relative to the wrist for translation and scale
+  invariance, standardized, and classified over a 30-frame sliding window by a
+  lightweight three-layer Gated Recurrent Unit (GRU) network (154,848
+  parameters) trained on a 32-class Indian Sign Language (ISL) dataset of
+  7,890 images. Recognized sign glosses are debounced, buffered silently, and
+  converted into grammatically structured English sentences using idiomatic
+  mapping, Indian Sign Language Subject-Object-Verb (SOV) reordering rules,
+  and NLTK part-of-speech analysis, with optional local Flan-T5 neural
+  generation. Finally, a dual-tier Windows text-to-speech engine vocalizes
+  completed sentences on demand. Experimental evaluation demonstrates 93.66%
+  validation accuracy and 93.20% test accuracy (with a subsequent analytics run
+  recording 93.73% validation and 92.00% test accuracy) across 32 ISL classes.
+
+--------------------------------------------------------------------------------
+3. PROBLEM STATEMENT AND MOTIVATION
+--------------------------------------------------------------------------------
+3.1 The Communication Gap
+  Most hearing individuals do not understand sign language, creating barriers
+  in healthcare, education, employment, and public services. Human interpreters
+  are costly and often unavailable in urgent or everyday interactions.
+
+3.2 Limitations of Existing Approaches Addressed by This Project
+  1. Sensor-glove and depth-camera approaches (e.g., Leap Motion, Kinect, flex
+     sensors) require expensive, intrusive hardware not available to everyday
+     users. This project uses only a standard 2D RGB webcam (`src/camera.py`).
+  2. Raw-pixel CNN / 3D-CNN / Vision Transformer approaches are sensitive to
+     background clutter, skin tone, clothing, and lighting, and typically
+     require dedicated GPUs. This project extracts geometric 3D skeletal
+     landmarks (`src/hand_tracker.py`) normalized by wrist origin and hand span
+     (`training/preprocess.py -> normalize_hand_landmarks()`), drastically
+     reducing input dimensionality from 640x480x3 (921,600 values/frame) to
+     126 floats/frame and enabling real-time CPU execution.
+  3. Isolated word recognizers output disconnected glosses (e.g., "YOUR NAME
+     WHAT") instead of natural sentences. This project adds a linguistic
+     synthesis layer (`src/nlp_engine.py -> NLPEngine`) and silent capture
+     buffer (`SentenceAccumulator`) with user-controlled Click-to-Speak audio
+     (`app.py`, `standalone_tracker.py`, `src/tts_engine.py`), preventing
+     unwanted audio chatter while signing.
+  4. Frame-by-frame detectors flicker or drop during fast hand motion. This
+     project uses MediaPipe `RunningMode.VIDEO`, EMA smoothing, and 5-frame
+     persistence (`src/hand_tracker.py`).
+
+--------------------------------------------------------------------------------
+4. RELATED WORK GUIDANCE
+--------------------------------------------------------------------------------
+4.1 Categories of Prior Work to Search and Cite
+  1. Vision-based vs. sensor-based sign language recognition (SLR) surveys.
+  2. Skeleton/keypoint-based SLR using MediaPipe Hands / OpenPose.
+  3. Recurrent Neural Networks (LSTM, GRU, BiGRU) for temporal gesture and
+     sign language sequence classification.
+  4. Indian Sign Language (ISL) datasets and recognition benchmarks.
+  5. Sign-gloss-to-spoken-language translation (NLP, SOV-to-SVO reordering,
+     T5/Seq2Seq transformers).
+  6. Real-time assistive accessibility systems with Text-to-Speech (TTS).
+
+4.2 Specific Literature Review Search Keywords (15 keywords/topics)
+  1. "Indian Sign Language recognition MediaPipe GRU"
+  2. "real-time sign language to text and speech translation"
+  3. "hand landmark normalization translation scale invariance sign language"
+  4. "lightweight GRU vs LSTM skeleton-based gesture recognition"
+  5. "MediaPipe HandLandmarker sign language classification"
+  6. "sign language gloss to natural English sentence T5"
+  7. "Indian Sign Language SOV to English SVO grammar translation"
+  8. "CPU real-time sign language recognition without GPU"
+  9. "temporal smoothing exponential moving average hand tracking landmarks"
+  10. "assistive communication technology deaf hard of hearing webcam"
+  11. "Roboflow Indian Sign Language dataset benchmark"
+  12. "two-hand skeleton feature packing sign language recognition"
+  13. "Streamlit real-time computer vision sign language application"
+  14. "debounce filtering temporal stability gesture recognition"
+  15. "offline text to speech pyttsx3 assistive system"
+
+--------------------------------------------------------------------------------
+5. SYSTEM ARCHITECTURE
+--------------------------------------------------------------------------------
+5.1 End-to-End Pipeline Explanation
+  In simple terms: The camera captures your video, MediaPipe finds the 21
+  joints on each hand (and your shoulders/elbows/wrists), a smoothing filter
+  keeps the points steady, the GRU neural network guesses which sign you are
+  holding over the last 30 frames, the NLP module turns the collected words
+  into a proper English sentence, and clicking the Speak button reads it aloud.
+
+  Precise module-to-module connections:
+  1. `src/camera.py (Camera)`: Captures 640x480 BGR frames via OpenCV
+     (`CAP_DSHOW` on Windows), mirrors horizontally, computes smoothed FPS.
+  2. `src/hand_tracker.py (HandTracker)`: Runs MediaPipe `HandLandmarker` and
+     `PoseLandmarker` in `RunningMode.VIDEO`, applies EMA smoothing + gap
+     persistence, draws 60%-opacity skeletal overlays, and outputs structured
+     `hands_data` dicts (21 normalized `(x, y, z)` landmarks per hand).
+  3. `training/preprocess.py (pack_hands_features, normalize_hand_landmarks)`:
+     Translates each hand relative to wrist landmark 0, scales by max 2D palm
+     spread, and packs Left (63-D) + Right (63-D) into a 126-D vector.
+  4. `src/gru_recognizer.py (GRURecognizer)` [or `src/gesture_recognizer.py
+     (GestureRecognizer)`]: Buffers 30 frames in `deque(maxlen=30)`, applies
+     `StandardScaler` (`models/feature_scaler.pkl`), runs `SignLanguageGRU`
+     (`models/gru_sign_model.keras`), applies confidence thresholding (`>=0.60`),
+     debouncing (`debounce_frames=4`), and cooldown (`1.2s`) to append words.
+  5. `src/nlp_engine.py (SentenceAccumulator, NLPEngine)`: Buffers words
+     silently, checks pause threshold (`1.8s`), and maps glosses to English
+     via `IDIOMATIC_PATTERNS`, `_synthesize_grammar()`, `_synthesize_with_nltk()`,
+     or optional `google/flan-t5-small`.
+  6. `src/tts_engine.py (TTSEngine)`: Speaks the sentence asynchronously in a
+     daemon worker thread via `pyttsx3` with Windows `System.Speech` fallback,
+     triggered strictly on user click (`app.py` / `standalone_tracker.py`).
+
+5.2 ASCII Block Diagram
+
+  +-------------+     +------------------+     +-----------------------+
+  |   Webcam    | --> |  Camera Capture  | --> | MediaPipe Hand & Pose |
+  | (640x480)   |     | (src/camera.py)  |     |  (src/hand_tracker.py)|
+  +-------------+     +------------------+     +-----------------------+
+                                                           |
+                                              21x3 Landmarks + EMA Smoothing
+                                                           v
+  +-----------------------+     +--------------------+     +-----------------+
+  | SignLanguageGRU Model | <-- | 30-Frame Buffer &  | <-- | Wrist-Relative  |
+  | (gru_sign_model.keras)|     | StandardScaler     |     | 126-D Packing   |
+  +-----------------------+     | (gru_recognizer.py)|     | (preprocess.py) |
+             |                  +--------------------+     +-----------------+
+             | Softmax (32 classes) + Debounce + Cooldown
+             v
+  +-----------------------+     +--------------------+     +-----------------+
+  |  SentenceAccumulator  | --> |  NLPEngine (Idiom, | --> |  UI Display     |
+  |  (Silent Word Buffer) |     |  ISL->SVO, NLTK,T5)|     | (app.py /       |
+  +-----------------------+     +--------------------+     | standalone.py)  |
+                                                           +-----------------+
+                                                                   |
+                                                      User Click / 's' Key
+                                                                   v
+                                                           +-----------------+
+                                                           | TTSEngine       |
+                                                           | (pyttsx3 / SAPI)|
+                                                           +-----------------+
+
+5.3 Mermaid Diagram
+
+```mermaid
+flowchart LR
+    A[Webcam 640x480] --> B[Camera Capture<br/>src/camera.py]
+    B --> C[MediaPipe Hand & Pose<br/>src/hand_tracker.py<br/>EMA + VIDEO Mode]
+    C --> D[Normalization & 126-D Packing<br/>training/preprocess.py]
+    D --> E[30-Frame Sliding Window<br/>StandardScaler<br/>src/gru_recognizer.py]
+    E --> F[SignLanguageGRU<br/>3x GRU + Dense Softmax<br/>models/gru_sign_model.keras]
+    F --> G[Debounce & Cooldown Filter]
+    G --> H[SentenceAccumulator<br/>src/nlp_engine.py]
+    H --> I[NLPEngine<br/>Idioms + SOV->SVO + NLTK + T5]
+    I --> J[Streamlit / OpenCV UI<br/>app.py / standalone_tracker.py]
+    J -->|Click-to-Speak / 's' key| K[TTSEngine<br/>pyttsx3 + Windows SAPI<br/>src/tts_engine.py]
+```
+
+--------------------------------------------------------------------------------
+6. DATASET
+--------------------------------------------------------------------------------
+6.1 Source, Size, Resolution, and Format
+  - Source: Roboflow Universe "Indian-Sign-Language" (v7, 2024-08-24 9:30am,
+    exported 2026-11-25, License: CC BY 4.0,
+    URL: https://universe.roboflow.com/school-fzizy/indian-sign-language-fkx1f)
+    as documented in `data/Image Datas/README.dataset.txt` and
+    `data/Image Datas/README.roboflow.txt`.
+  - Archive & Directory: `data/Indian-Sign-Language.v7i.tensorflow.zip`
+    extracted into `data/Image Datas/{train,valid,test}/`.
+  - Total Raw Images: 7,890 JPEG images (`train`: 5,519; `valid`: 1,580;
+    `test`: 791).
+  - Image Resolution: 640 x 640 x 3 (RGB, resized via stretch by Roboflow with
+    EXIF auto-orientation).
+  - Annotation Format: TensorFlow Object Detection CSV (`_annotations.csv` in
+    each split). Note: `_annotations.csv` contains 5,606 rows in `train`,
+    1,607 rows in `valid`, and 807 rows in `test` (total 8,020 bounding-box
+    rows across the 7,890 images because some images contain multiple
+    annotation rows).
+  - Usable Landmark Sequences Extracted (`training/prepare_dataset_full.py` ->
+    `data/processed/*_manifest.csv`):
+      * Train: 5,220 sequences
+      * Validation: 1,515 sequences
+      * Test: 750 sequences
+      * Total usable sequences: 7,485 (images where MediaPipe detected no hand
+        were skipped).
+
+6.2 Number of Classes and Exact Class Labels (32 Classes)
+  From `models/label_map_full.json` (sorted alphabetically, indices 0-31):
+  0: Bad, 1: Brother, 2: Father, 3: Food, 4: Friend, 5: Good, 6: Hello,
+  7: Help, 8: House, 9: I, 10: Indian, 11: Loud, 12: Mummy, 13: Namaste,
+  14: Name, 15: No, 16: Place, 17: Please, 18: Quiet, 19: Sleeping, 20: Sorry,
+  21: Strong, 22: Thank-you, 23: Time, 24: Today, 25: Water, 26: What,
+  27: Yes, 28: Your, 29: language, 30: sign, 31: you.
+
+6.3 Train / Validation / Test Split and Class Balance
+  - Split Ratio (by raw image files): ~69.95% train (5,519) / ~20.03% valid
+    (1,580) / ~10.03% test (791).
+  - Split Ratio (by usable landmark sequences): ~69.74% train (5,220) / ~20.24%
+    valid (1,515) / ~10.02% test (750).
+  - Class Balance (from `_annotations.csv` row counts): Very well balanced.
+    * Train: 170 ("Your") to 182 ("Loud") rows per class (~175 avg).
+    * Valid: 48 ("Bad", "Please", "Loud") to 54 ("Your", "language") rows per
+      class (~50 avg).
+    * Test: 21 ("Loud") to 27 ("Yes", "you", "Father", "Today") rows per class
+      (~25 avg).
+    * Validation support after MediaPipe filtering (from 20-epoch training
+      output): ranges from 31 ("Namaste") and 36 ("Indian") up to 54
+      ("language"), totaling 1,515 samples.
+
+6.4 Data Augmentation
+  - Raw Image Augmentation: None (`data/Image Datas/README.roboflow.txt`:
+    "No image augmentation techniques were applied.").
+  - Temporal Landmark Augmentation (`training/prepare_dataset_full.py ->
+    make_sequence()`): Each 126-D landmark vector is tiled 30 times
+    (`seq_len=30`) and perturbed with additive Gaussian noise
+    (`np.random.normal(scale=0.001, size=(30, 126))`) to simulate micro-jitter
+    across frames.
+
+6.5 Secondary / Prototype Datasets in Repository
+  - `data/vocabulary.json`: 10-class ASL-style prototype vocabulary for the
+    rule-based `GestureRecognizer`.
+  - `data/dataset_collector.py`: Interactive webcam recorder configured to
+    capture 15 sequences x 30 frames x 63-D landmarks for 5 actions into
+    `data/sample_gestures/`.
+
+--------------------------------------------------------------------------------
+7. PREPROCESSING AND FEATURE EXTRACTION
+--------------------------------------------------------------------------------
+7.1 Step-by-Step Preprocessing Order
+  1. Image Loading & Color Conversion: Read BGR image via `cv2.imread()`
+     (`prepare_dataset_full.py`) or live webcam (`src/camera.py`), convert to
+     RGB via `cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)` (`src/hand_tracker.py`).
+  2. Hand Landmark Extraction (`HandTracker.find_hands()` & `get_hands_data()`):
+     MediaPipe `HandLandmarker` (`data/hand_landmarker.task`) detects up to 2
+     hands and returns 21 3D keypoints `(x, y, z)` per hand plus handedness
+     ("Left"/"Right") and confidence score.
+  3. Wrist-Relative Translation & Scale Normalization
+     (`training/preprocess.py -> normalize_hand_landmarks()`):
+     - Reshape 63 floats to `(21, 3)`.
+     - Subtract wrist coordinate `pts[0]` from all 21 landmarks (translation
+       invariance).
+     - Compute `max_dist = max(norm(pts[:, :2]))` (maximum 2D Euclidean
+       distance from wrist to any landmark).
+     - Divide `pts` by `max_dist` if `max_dist > 1e-6` (scale invariance).
+     - Flatten back to 63-D `float32`. Missing hand returns 63 zeros.
+  4. Two-Hand Feature Packing (`training/preprocess.py -> pack_hands_features()`):
+     - Allocates a 63-D `left_vec` and 63-D `right_vec` (initialized to zeros).
+     - Places each detected hand into its respective Left/Right slot based on
+       MediaPipe handedness label, concatenating into a fixed **126-D** vector.
+  5. Sequence Padding / Uniform Trimming
+     (`training/preprocess.py -> pad_or_trim_sequence()`):
+     - Enforces fixed length `DEFAULT_SEQUENCE_LENGTH = 30`.
+     - Zero-pads shorter sequences or uniformly subsamples longer sequences via
+       `np.linspace`.
+  6. NaN/Inf Cleaning & Z-Score Standardization
+     (`training/preprocess.py -> preprocess_sequences()`):
+     - Replaces NaN/Inf with `0.0` via `np.nan_to_num()`.
+     - Fits `sklearn.preprocessing.StandardScaler` on flattened training frames
+       `(N * 30, 126)`, transforms train/val/test splits, and saves scaler to
+       `models/feature_scaler.pkl`.
+  7. HDF5 Dataset Caching (`save_dataset_h5()`):
+     - Saves preprocessed arrays to `data/processed/train_dataset.h5` and
+       `data/processed/val_dataset.h5`.
+
+7.2 Features Used and Dimensions
+  - Hand Landmarks: 21 keypoints x 3 coordinates `(x, y, z)` x 2 hands =
+    **126 features per frame**; **30 frames x 126 features = 3,780 values per
+    sequence** (`DEFAULT_NUM_FEATURES = 126`, `DEFAULT_SEQUENCE_LENGTH = 30`).
+  - Pose Landmarks (Visual Arm Chain Only, Not Fed to GRU): 6 upper-body
+    keypoints from MediaPipe `PoseLandmarker` (`data/pose_landmarker.task`):
+    Left/Right Shoulders (11, 12), Elbows (13, 14), Wrists (15, 16) in
+    `src/hand_tracker.py -> _draw_arm_skeleton()`.
+
+--------------------------------------------------------------------------------
+8. MODEL / ALGORITHM DETAILS
+--------------------------------------------------------------------------------
+8.1 Model Type and Layer-by-Layer Architecture
+  Defined in `training/build_gru_model.py -> build_gru_model()`, verified on
+  `models/gru_sign_model.keras` via `model.summary()`:
+  - Model Name: `SignLanguageGRU` (Keras Functional API)
+  - Total Parameters: **154,848** (604.88 KB), all trainable (0 non-trainable)
+
+  Layer-by-Layer Breakdown:
+  1. `landmark_sequence` (InputLayer): shape `(None, 30, 126)` | Params: 0
+  2. `zero_frame_mask` (Masking, `mask_value=0.0`): `(None, 30, 126)` | Params: 0
+  3. `gru_1` (GRU, 64 units, `return_sequences=True`): `(None, 30, 64)` | Params: 36,864
+  4. `dropout_1` (Dropout, rate=0.2): `(None, 30, 64)` | Params: 0
+  5. `gru_2` (GRU, 128 units, `return_sequences=True`): `(None, 30, 128)` | Params: 74,496
+  6. `dropout_2` (Dropout, rate=0.2): `(None, 30, 128)` | Params: 0
+  7. `gru_3` (GRU, 64 units, `return_sequences=False`): `(None, 64)` | Params: 37,248
+  8. `dense_features` (Dense, 64 units, ReLU): `(None, 64)` | Params: 4,160
+  9. `dropout_3` (Dropout, rate=0.2): `(None, 64)` | Params: 0
+  10. `sign_probabilities` (Dense, 32 units, Softmax): `(None, 32)` | Params: 2,080
+
+  Note observed during execution: Keras emits a UserWarning that `gru_1`
+  receives a mask from `zero_frame_mask` (`Masking`) that is not propagated
+  further due to GRU masking constraints on this configuration.
+
+8.2 Why This Model Was Chosen (Justified from Code)
+  - Sequential / Temporal Readiness: Stacked GRU layers process `(30, 126)`
+    coordinate sequences, allowing both static pose classification and future
+    dynamic gesture trajectories without changing the architecture.
+  - Parameter Efficiency vs. LSTM: With 154,848 parameters (~605 KB), GRU uses
+    fewer gates than LSTM, enabling fast CPU-only inference in `GRURecognizer`
+    on standard Windows laptops (`progress.txt` Section 2).
+
+8.3 Pretrained Models / Transfer Learning Used
+  - Hand Detection & Pose Estimation: Google MediaPipe pre-trained Task models
+    `data/hand_landmarker.task` and `data/pose_landmarker.task`
+    (`src/hand_tracker.py`). No fine-tuning is performed on MediaPipe.
+  - NLP Text Generation (Optional): Hugging Face `google/flan-t5-small`
+    (`src/nlp_engine.py -> NLPEngine._load_t5_model()`, `use_t5=False` by
+    default unless enabled).
+  - NLTK Pretrained Tagger: `averaged_perceptron_tagger_eng`, `punkt`,
+    `punkt_tab`, `universal_tagset` in `data/nltk_data/` (`src/nlp_engine.py`).
+  - GRU Classifier itself: Trained from scratch (no transfer learning).
+
+8.4 Secondary Rule-Based Algorithm (`src/gesture_recognizer.py`)
+  - Uses 5 boolean finger-extension states (`HandTracker._evaluate_fingers()`)
+    plus 2D fingertip Euclidean distances (`calculate_distance_2d()`) in
+    hardcoded `if/elif` rules to classify 10 prototype gestures.
+
+--------------------------------------------------------------------------------
+9. TRAINING CONFIGURATION
+--------------------------------------------------------------------------------
+From `training/train_gru.py -> train_pipeline()` and `training/build_gru_model.py`:
+  - Loss Function: `sparse_categorical_crossentropy` (integer class labels 0-31)
+  - Optimizer: `keras.optimizers.Adam(learning_rate=1e-3)`
+  - Metrics Tracked: `["accuracy"]`
+  - Batch Size: `16` (`--batch-size`, default 16)
+  - Epochs: Default `40` in `train_gru.py`; `20` epochs were executed for both
+    `models/model_metadata.json` (`epochs_ran: 20`) and the 2026-11-26 analytics
+    run (`--epochs 20 --batch-size 16`).
+  - Callbacks & Regularization:
+      * `EarlyStopping(monitor="val_loss", patience=8, restore_best_weights=True)`
+      * Three `Dropout(0.2)` layers inside `SignLanguageGRU`
+      * `StandardScaler` feature standardization
+  - Random Seeds: `random_state=42` used only in `train_test_split` fallback
+    (`train_gru.py` line 118); no global `tf.random.set_seed` or `np.random.seed`
+    is set in `train_gru.py` or `prepare_dataset_full.py`.
+  - Software Environment (Verified):
+      * OS: Windows (64-bit), PowerShell
+      * Python: 3.13.5 (`.venv/Scripts/python.exe`)
+      * TensorFlow: 2.22.0rc1 (CPU-only execution; `cpu_feature_guard.cc`
+        reports AVX, AVX2, AVX512F, AVX512_VNNI, AVX512_BF16, FMA)
+  - Hardware Environment (CPU model, RAM, GPU): NOT FOUND IN PROJECT.
+
+--------------------------------------------------------------------------------
+10. LIBRARIES, FRAMEWORKS AND TOOLS
+--------------------------------------------------------------------------------
+All versions verified via `importlib.metadata` in `.venv` (unless noted):
+
+Library         | Version    | Purpose in Project                        | Where Used
+----------------|------------|-------------------------------------------|---------------------------
+tensorflow      | 2.22.0rc1  | Build, train, save/load GRU model (Keras) | training/build_gru_model.py, train_gru.py, src/gru_recognizer.py
+mediapipe       | 1.2.3      | 21-pt hand & upper-body pose landmarks    | src/hand_tracker.py
+opencv-python   | 5.1.0.95   | Webcam capture, drawing, HUD, alpha blend | src/camera.py, src/hand_tracker.py, src/utils.py, app.py, standalone_tracker.py
+streamlit       | 1.67.0     | Interactive web dashboard UI              | app.py
+scikit-learn    | 1.9.1      | StandardScaler, classification_report, CM | training/preprocess.py, train_gru.py, analytics/create_plots.py
+numpy           | 2.5.5      | Landmark arrays, normalization, EMA math  | training/*, src/*, analytics/*
+pandas          | 3.1.1      | Reading manifest CSV files                | training/train_gru.py
+h5py            | 3.15.1     | Caching preprocessed tensors to .h5       | training/preprocess.py
+joblib          | 1.6.0      | Saving/loading StandardScaler (.pkl)      | training/preprocess.py, src/gru_recognizer.py
+matplotlib      | 3.11.2     | Generating 300 DPI analytics plots        | analytics/create_plots.py
+nltk            | 3.10.4     | POS tagging for English sentence syntax   | src/nlp_engine.py
+transformers    | 5.24.1     | Optional Flan-T5-Small Seq2Seq generation | src/nlp_engine.py
+torch           | 2.15.0     | Backend for Hugging Face Transformers     | src/nlp_engine.py
+sentencepiece   | 0.2.3      | Tokenizer dependency for T5               | src/nlp_engine.py
+pyttsx3         | 2.99       | Offline SAPI5 text-to-speech engine       | src/tts_engine.py
+scipy           | 1.18.1     | Listed dependency in requirements.txt     | requirements.txt (no direct import found in src/)
+
+--------------------------------------------------------------------------------
+11. IMPLEMENTATION DETAILS
+--------------------------------------------------------------------------------
+11.1 Folder & File Structure
+  - `app.py`: Streamlit web dashboard with live webcam, settings sidebar,
+    recognized word badges, synthesized sentence card, and Click-to-Speak button.
+  - `standalone_tracker.py`: OpenCV desktop window app with `'m'` engine toggle
+    (GRU vs. Rule-Based), mouse-clickable `[CLICK TO SPEAK]` button, and HUD.
+  - `src/camera.py`: `Camera` class wrapping `cv2.VideoCapture`, horizontal flip,
+    and EMA FPS calculation (`0.9 * fps + 0.1 * inst_fps`).
+  - `src/hand_tracker.py`: `HandTracker` class for MediaPipe `HandLandmarker`
+    and `PoseLandmarker`, EMA smoothing, gap persistence, and 60% opacity draw.
+  - `src/gru_recognizer.py`: `GRURecognizer` class managing the 30-frame sliding
+    window, `StandardScaler` transform, GRU inference, and debouncing.
+  - `src/gesture_recognizer.py`: `GestureRecognizer` rule-based 10-ASL engine.
+  - `src/nlp_engine.py`: `NLPEngine` and `SentenceAccumulator` for gloss-to-text.
+  - `src/tts_engine.py`: `TTSEngine` background-threaded speech queue + SAPI.
+  - `src/utils.py`: Geometry helpers (`calculate_distance_2d/3d`,
+    `calculate_angle_3pts`) and OpenCV HUD drawing helpers.
+  - `training/prepare_dataset.py`: Prepares 10-class subset from `Image Datas`.
+  - `training/prepare_dataset_full.py`: Prepares all 32 ISL classes +
+    `models/label_map_full.json`.
+  - `training/preprocess.py`: Landmark normalization, 126-D packing, padding,
+    `StandardScaler`, and `.h5` caching.
+  - `training/build_gru_model.py`: Defines `SignLanguageGRU` and baseline saver.
+  - `training/train_gru.py`: End-to-end training, evaluation, model & analytics
+    export.
+  - `data/dataset_collector.py`: CLI webcam tool to record 30-frame `.npy` clips.
+  - `data/vocabulary.json`: 10-class prototype gesture definitions.
+  - `models/`: Saved `gru_sign_model.keras`, `feature_scaler.pkl`,
+    `label_map.json`, `label_map_full.json`, `model_metadata.json`.
+  - `analytics/`: `create_plots.py` and 4 generated 300 DPI PNG charts.
+  - `tests/test_all_modules.py`: 10-test `unittest` verification suite.
+
+11.2 Real-Time Inference & Stabilization Details
+  - Landmark Smoothing (`src/hand_tracker.py`):
+      * Uses MediaPipe `RunningMode.VIDEO` (`detect_for_video` with monotonic
+        timestamps) for live frames.
+      * EMA smoothing: `a * current + (1 - a) * prev` with `smoothing_alpha=0.55`
+        for hands (`0.45` for pose), snapping immediately if wrist jumps
+        `> 0.25` normalized units.
+      * Persistence: holds lost hands for up to `max_missing_frames=5` visually
+        and `<= 2` frames for `get_hands_data()`, preventing flicker/dropouts.
+      * Transparency: renders overlays on an offscreen copy and blends at
+        `OVERLAY_ALPHA = 0.60` (40% transparent).
+  - Prediction Stabilization (`src/gru_recognizer.py -> update()`):
+      * Sliding window: `deque(maxlen=30)` (clears if no hand detected).
+      * Confidence threshold: `0.60` (predictions below are marked `"UNCERTAIN"`).
+      * Debouncing: requires `debounce_frames=4` consecutive matching frames
+        (configurable in `app.py` sidebar, default `4` in `GRURecognizer`).
+      * Duplicate cooldown: `cooldown_seconds=1.2` prevents repeating the same
+        word continuously while holding a sign.
+
+11.3 User Interface, NLP & Text-to-Speech
+  - Dual UI: Streamlit (`app.py`) and OpenCV (`standalone_tracker.py`).
+  - NLP Pipeline (`src/nlp_engine.py -> gloss_to_sentence()`):
+      1. Exact match in `IDIOMATIC_PATTERNS` (~78 ASL + ISL phrase mappings).
+      2. `_synthesize_grammar()`: ISL SOV-to-English SVO rules (e.g., `WHAT`
+         questions, `I + FOOD/WATER/SLEEPING/HELP`, `YOU + HELP/FRIEND/WATER`,
+         `TODAY + GOOD/BAD/TIME`, `PLEASE + ...`).
+      3. `_synthesize_with_nltk()`: NLTK `pos_tag` analysis for WH-questions
+         and pronoun + noun requests.
+      4. Optional `google/flan-t5-small` generation (`use_t5=False` default).
+      5. Capitalized comma-join fallback.
+  - Strict Click-to-Speak (`app.py`, `standalone_tracker.py`, `src/tts_engine.py`):
+      `SentenceAccumulator` collects words silently; audio plays ONLY when the
+      user clicks the popped-out Speak button or presses `'s'`. `TTSEngine`
+      uses a daemon `queue.Queue` worker running `pyttsx3` with PowerShell
+      `System.Speech.Synthesis.SpeechSynthesizer` fallback on Windows.
+
+--------------------------------------------------------------------------------
+12. EVALUATION AND RESULTS
+--------------------------------------------------------------------------------
+12.1 Saved Metrics Found in Project
+  Source A: `models/model_metadata.json` (saved 20-epoch 32-class run):
+  - Model: `SignLanguageGRU` | Sequence length: 30 | Features: 126 | Classes: 32
+  - `epochs_ran`: 20
+  - `val_accuracy`: 0.9366336464881897 (93.66%) | `val_loss`: 0.2453664094209671
+  - `test_accuracy`: 0.9319999814033508 (93.20%) | `test_loss`: 0.2553345859050751
+
+  Source B: 2026-11-26 20-epoch training run (`training/train_gru.py --epochs 20
+  --batch-size 16`) that generated the 4 PNG charts in `analytics/`:
+  - Train samples: 5,220 | Validation samples: 1,515 | Test samples: 750
+  - Validation Accuracy: **93.73%** (`0.9373`)
+  - Test Accuracy: **92.00%** | Test Loss: **0.3167**
+  - Macro Average (1,515 val samples): Precision = **0.94**, Recall = **0.94**,
+    F1-Score = **0.93**
+  - Weighted Average (1,515 val samples): Precision = **0.94**, Recall = **0.94**,
+    F1-Score = **0.94**
+  - Highest F1-score classes (1.00): `Name` (1.00), `language` (1.00),
+    `you` (0.99), `Brother` (0.98), `Friend` (0.98), `House` (0.98),
+    `Loud` (0.98), `Please` (0.98), `Today` (0.98).
+  - Lowest F1-score classes: `Indian` (0.78; P=0.73, R=0.83, n=36),
+    `Water` (0.79; P=0.89, R=0.70, n=47), `Namaste` (0.82; P=0.69, R=1.00, n=31),
+    `Help` (0.85; P=0.80, R=0.91, n=44).
+
+  Note on `analytics/training_history.json` and `analytics/classification_report.txt`:
+  When `tests/test_all_modules.py` (`test_08_synthetic_training_pipeline`) ran
+  afterwards, it invoked `train_pipeline()` on a 2-class synthetic smoke test
+  (`HELLO`, `WATER`, 2 epochs), overwriting those two text/JSON files in
+  `analytics/`. The 4 `.png` files in `analytics/` were generated *before*
+  `test_08` and therefore reflect the real 32-class 20-epoch run.
+
+12.2 Unit Test Verification (`tests/test_all_modules.py`)
+  - 10/10 unit & smoke tests pass in 39.959s.
+  - Smoke test GRU inference check (`test_07`): `label=Loud, conf=0.9666,
+    latency=417.3 ms` on a single dummy sequence.
+
+12.3 Metrics a Paper Should Report That Are NOT Yet Computed
+  - Cross-validation (k-fold) mean +/- std accuracy across random seeds.
+  - Baseline model comparisons on the exact same landmark splits (e.g., Random
+    Forest, SVM, MLP, 1D-CNN, LSTM, BiGRU).
+  - Ablation studies (e.g., with vs. without wrist normalization, with vs.
+    without `StandardScaler`, 1-hand vs. 2-hand features, sequence length 15 vs.
+    30).
+  - End-to-end live webcam latency breakdown (camera read + MediaPipe + GRU +
+    NLP + TTS) and sustained FPS under live signing.
+  - NLP sentence translation quality metrics (e.g., BLEU / METEOR / human
+    fluency rating on multi-sign sequences).
+  - User usability evaluation (SUS score or recognition accuracy with unseen
+    signers).
+
+--------------------------------------------------------------------------------
+13. STRENGTHS, NOVELTY AND CONTRIBUTIONS
+--------------------------------------------------------------------------------
+13.1 What Is Unique About This Project
+  - Combines CPU-efficient 126-D wrist-normalized MediaPipe landmark sequences
+    with a 154,848-parameter stacked GRU, an EMA + gap-persistence smoother, an
+    ISL-specific SOV-to-SVO + NLTK/T5 sentence synthesizer, and a strict
+    user-triggered Click-to-Speak TTS interface in both Web (Streamlit) and
+    Desktop (OpenCV) deployments.
+
+13.2 Contribution Statements (Paper Introduction Style)
+  1. We design and implement an end-to-end, offline-capable sign-language-to-text
+     and voice translation pipeline that runs on standard CPU hardware without
+     specialized sensors or cloud APIs.
+  2. We introduce a translation- and scale-invariant 126-dimensional two-hand
+     landmark representation paired with a lightweight 3-layer GRU classifier
+     (154,848 parameters), achieving 93.73% validation and 92.00% test accuracy
+     (and 93.66% val / 93.20% test in saved metadata) across 32 ISL classes.
+  3. We integrate MediaPipe `RunningMode.VIDEO` with exponential moving average
+     (EMA) landmark smoothing, 5-frame gap persistence, and semi-transparent
+     (60% opacity) full-arm skeletal rendering to eliminate live tracking jitter.
+  4. We propose a silent gloss-accumulation and hybrid NLP synthesis module
+     combining idiomatic phrase mapping, ISL SOV-to-English SVO grammar rules,
+     NLTK POS tagging, and optional Flan-T5 generation with an explicit
+     Click-to-Speak dual-tier TTS output.
+
+--------------------------------------------------------------------------------
+14. LIMITATIONS AND KNOWN ISSUES
+--------------------------------------------------------------------------------
+14.1 Technical Weaknesses & Methodological Limitations
+  - Static-to-Temporal Proxy Data: `training/prepare_dataset_full.py` tiles a
+    single static image's 126-D landmark vector across 30 frames with Gaussian
+    jitter (`scale=0.001`). Thus, the GRU currently learns static hand-shape
+    poses rather than true dynamic motion trajectories.
+  - Dropped Unusable Images: 405 of 7,890 images (~5.1%) did not yield
+    detectable hand landmarks under MediaPipe and were excluded from training/eval.
+  - Pose Landmarks Not Used by Classifier: `HandTracker` tracks shoulders,
+    elbows, and wrists visually, but `pack_hands_features()` only passes the
+    126 hand coordinates to the GRU (signs distinguished by arm/face location,
+    e.g., chin vs. forehead, lose absolute body-relative position due to
+    wrist-subtraction normalization).
+  - Limited Vocabulary & Domain: 32 ISL classes (and 10 rule-based ASL classes);
+    non-vocabulary words cannot be recognized unless fingerspelling is added.
+  - Signer & Lighting Dependence: No cross-signer split verification exists in
+    the dataset manifests; extreme lighting or fast motion blur still degrades
+    MediaPipe detection.
+  - No Live Multi-Signer User Study: System accuracy is measured only on the
+    Roboflow validation/test splits, not on live webcam users.
+
+14.2 Bugs, Hardcoded Values, and Unfinished Features Found in Code
+  - `training/train_gru.py` writes to `analytics/` unconditionally, so running
+    `tests/test_all_modules.py` (`test_08`) overwrites
+    `analytics/training_history.json` and `analytics/classification_report.txt`
+    with the 2-class synthetic smoke test.
+  - `HandTracker` (`src/hand_tracker.py`) uses `RunningMode.VIDEO` whenever
+    `mode=False`; however `training/prepare_dataset_full.py` and
+    `prepare_dataset.py` instantiate `HandTracker(mode=False)` on unrelated
+    static images (they should pass `mode=True` for independent static images).
+  - `Zero-Frame Masking Warning`: Keras `Masking(mask_value=0.0)` emits a
+    warning that `gru_1` destroys the mask (`training/build_gru_model.py`).
+  - `use_t5=False` by default in `app.py` / `standalone_tracker.py` /
+    `NLPEngine`, so the Flan-T5 neural generator is inactive unless explicitly
+    enabled.
+  - `scipy>=1.10.0` is listed in `requirements.txt` but unused in `src/` or
+    `training/`.
+
+--------------------------------------------------------------------------------
+15. FUTURE WORK
+--------------------------------------------------------------------------------
+  1. Collect genuine multi-frame dynamic ISL gesture videos using
+     `data/dataset_collector.py` (expanded to 126-D two-hand capture) and
+     retrain `SignLanguageGRU` on real temporal motion.
+  2. Fuse normalized upper-body pose landmarks (shoulders, elbows, face/nose
+     anchor) into the feature vector so location-dependent signs are preserved.
+  3. Add continuous fingerspelling (A-Z) and CTC/Seq2Seq alignment for
+     out-of-vocabulary words and continuous sentence signing.
+  4. Enable and fine-tune `google/flan-t5-small` on a curated ISL-gloss-to-
+     English parallel corpus for unconstrained sentence synthesis.
+  5. Quantize the Keras model (TFLite FP16/INT8) for mobile/edge deployment
+     and benchmark live FPS/latency across multiple hardware tiers.
+
+--------------------------------------------------------------------------------
+16. SUGGESTED FIGURES AND TABLES
+--------------------------------------------------------------------------------
+  - Figure 1: End-to-End System Architecture Diagram (render Section 5.3 Mermaid
+    diagram or draw cleanly).
+  - Figure 2: Sample ISL Dataset Images & MediaPipe 21-Point Hand + Arm
+    Skeleton Overlay (capture from `data/Image Datas/` and `app.py` screenshot).
+  - Figure 3: Training vs. Validation Accuracy Curve -> use
+    `analytics/training_vs_validation_accuracy.png`.
+  - Figure 4: Training vs. Validation Loss Curve -> use
+    `analytics/training_vs_validation_loss.png`.
+  - Figure 5: 32-Class Confusion Matrix Heatmap -> use
+    `analytics/confusion_matrix_heatmap.png`.
+  - Figure 6: Per-Class Precision, Recall, and F1-Score Bar Chart -> use
+    `analytics/precision_recall_f1_bar_chart.png`.
+  - Figure 7: UI Screenshots (Streamlit Dashboard `app.py` and Desktop HUD
+    `standalone_tracker.py` showing the Click-to-Speak button).
+  - Table 1: Dataset Summary (Splits, Raw Images, Usable Sequences, 32 Classes).
+  - Table 2: `SignLanguageGRU` Layer-by-Layer Architecture & Parameter Count
+    (from Section 8.1).
+  - Table 3: Quantitative Results & Baseline Comparison (add LSTM/MLP/SVM
+    baselines once run).
+  - Table 4: Per-Class Precision, Recall, F1-Score, and Support (32 classes).
+
+--------------------------------------------------------------------------------
+17. SUGGESTED PAPER OUTLINE
+--------------------------------------------------------------------------------
+  - Title & Abstract: Section 2
+  - 1. Introduction: Sections 1, 3, and 13.2 (Contributions)
+  - 2. Related Work: Section 4 (literature search categories & keywords)
+  - 3. System Architecture & Methodology: Sections 5, 6, 7, and 8
+      * 3.1 Dataset & Landmark Extraction (Section 6)
+      * 3.2 Normalization & Feature Representation (Section 7)
+      * 3.3 Stacked GRU Sequence Classifier (Section 8)
+      * 3.4 Real-Time Smoothing, NLP Synthesis & TTS Output (Section 11)
+  - 4. Experimental Setup: Section 9 (Training config) & Section 10 (Software)
+  - 5. Results & Evaluation: Section 12 & Section 16 (Figures 3-6, Tables 2-4)
+  - 6. Discussion & Limitations: Section 13.1 & Section 14
+  - 7. Conclusion & Future Work: Section 15
+  - References: Built from Section 4 literature search
+
+--------------------------------------------------------------------------------
+18. MISSING INFORMATION CHECKLIST
+--------------------------------------------------------------------------------
+The following items were NOT FOUND IN PROJECT and should be collected or run
+before finalizing the research paper:
+  [ ] Hardware specifications used for training & testing (exact CPU model,
+      RAM size, OS build, webcam model/FPS).
+  [ ] Wall-clock training time per epoch and total training duration.
+  [ ] Baseline model comparison experiments on the same `train_manifest.csv` /
+      `valid_manifest.csv` / `test_manifest.csv` splits (e.g., SVM, Random
+      Forest, MLP, 1D-CNN, LSTM, BiGRU) to justify GRU experimentally.
+  [ ] Ablation experiments (raw vs. wrist-normalized landmarks; with vs. without
+      `StandardScaler`; EMA smoothing on vs. off).
+  [ ] Live end-to-end inference latency & FPS benchmark (average ms per stage:
+      Camera, MediaPipe, GRU, NLP, TTS) on webcam stream.
+  [ ] Re-run `training/train_gru.py --epochs 20 --batch-size 16` (or fix
+      `test_08` overwrite) if you need `analytics/training_history.json` and
+      `analytics/classification_report.txt` restored to the 32-class values on
+      disk.
+  [ ] Multi-signer / unseen-user live testing results (confusion/accuracy across
+      3-5 human participants in varied lighting).
+  [ ] NLP evaluation (BLEU/METEOR or human grammaticality rating on synthesized
+      sentences, and comparison with `use_t5=True` enabled).
+  [ ] Real-world screenshots of `app.py` and `standalone_tracker.py` for
+      Figure 7.
+================================================================================

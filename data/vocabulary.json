@@ -1,0 +1,99 @@
+{
+  "project_title": "AI-Based Sign-Language-to-Text and Voice Translator",
+  "version": "1.0-prototype",
+  "gestures": [
+    {
+      "gloss": "HELLO",
+      "category": "Greeting",
+      "hand_shape": "Open palm, all 5 fingers upright and extended",
+      "description": "Standard open-palm greeting or wave",
+      "sample_sentence": "Hello, nice to meet you!"
+    },
+
+    {
+      "gloss": "THANK YOU",
+      "category": "Politeness",
+      "hand_shape": "Flat hand, fingers close together, held flat or moved slightly outward",
+      "description": "Expression of gratitude",
+      "sample_sentence": "Thank you very much."
+    },
+
+    {
+      "gloss": "YES",
+      "category": "Response",
+      "hand_shape": "Closed fist or thumb up",
+      "description": "Affirmative agreement response",
+      "sample_sentence": "Yes, affirmative."
+    },
+
+    {
+      "gloss": "NO",
+      "category": "Response",
+      "hand_shape": "Thumb and index/middle fingers pinching or touching together",
+      "description": "Negative response",
+      "sample_sentence": "No, negative."
+    },
+
+    {
+      "gloss": "I LOVE YOU",
+      "category": "Social",
+      "hand_shape": "Thumb, Index, and Pinky extended; Middle and Ring fingers curled down",
+      "description": "Universal American Sign Language (ASL) 'I Love You' sign",
+      "sample_sentence": "I love you!"
+    },
+    
+    {
+      "gloss": "WATER",
+      "category": "Need / Request",
+      "hand_shape": "Index, Middle, Ring extended ('W' shape); Thumb touches Pinky",
+      "description": "Sign representing water",
+      "sample_sentence": "Could I please have some water?"
+    },
+    {
+      "gloss": "PEACE",
+      "category": "Social",
+      "hand_shape": "Index and Middle fingers spread upright in V shape; others closed",
+      "description": "Peace or victory sign",
+      "sample_sentence": "Wishing you peace and harmony."
+    },
+    {
+      "gloss": "OK",
+      "category": "Response",
+      "hand_shape": "Thumb and index tips touching to form circle; 3 fingers extended",
+      "description": "Confirmation that everything is okay",
+      "sample_sentence": "Everything is okay."
+    },
+    {
+      "gloss": "HELP",
+      "category": "Emergency / Assistance",
+      "hand_shape": "Closed fist with thumb extended upright",
+      "description": "Request for urgent assistance or help",
+      "sample_sentence": "I need help, please assist me."
+    },
+    {
+      "gloss": "YOU",
+      "category": "Pronoun",
+      "hand_shape": "Index finger pointing forward, other fingers folded",
+      "description": "Pointing to conversational partner",
+      "sample_sentence": "You."
+    }
+  ],
+  "sample_multi_word_phrases": [
+    {
+      "sequence": ["HELLO", "THANK YOU"],
+      "natural_translation": "Hello, thank you!"
+    },
+    {
+      "sequence": ["YES", "THANK YOU"],
+      "natural_translation": "Yes, thank you."
+    },
+    {
+      "sequence": ["WATER", "HELP"],
+      "natural_translation": "I need help getting water."
+    },
+    {
+      "sequence": ["YOU", "HELP"],
+      "natural_translation": "Can you please help me?"
+    }
+  ]
+}

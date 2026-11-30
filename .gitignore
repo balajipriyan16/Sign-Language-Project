@@ -1,0 +1,39 @@
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual Environment (do not commit - re-creatable via requirements.txt)
+.venv/
+env/
+venv/
+ENV/
+
+# Streamlit local runtime state
+.streamlit/secrets.toml
+
+# IDE & Editor files
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary and test artifacts
+tmp/
+*.tmp
+*.log
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Large datasets (>100MB GitHub limit / raw training images)
+data/Image Datas/
+data/*.zip
+data/processed/
+data/raw/

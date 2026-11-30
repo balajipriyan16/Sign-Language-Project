@@ -1,0 +1,12 @@
+{
+  "model_name": "SignLanguageGRU",
+  "sequence_length": 30,
+  "num_features": 126,
+  "num_classes": 32,
+  "trained_on_real_data": true,
+  "val_loss": 0.17101038992404938,
+  "val_accuracy": 0.9568576812744141,
+  "epochs_ran": 20,
+  "test_loss": 0.23007486760616302,
+  "test_accuracy": 0.9378238320350647
+}
