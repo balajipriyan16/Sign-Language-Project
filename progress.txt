@@ -2,9 +2,9 @@
 AI-BASED SIGN-LANGUAGE-TO-TEXT AND VOICE TRANSLATOR
 COMPLETE TECHNICAL HANDOVER, RESEARCH SPECIFICATION & PROGRESS DOCUMENT (progress.txt)
 ================================================================================
-Document Version : 3.0 (Research-Grade System Specification & Progress Log)
-Last Verified    : 2026-11-26
-Workspace Root   : D:\IBM PROJECT FINAL\IBM PROJECT FINAL\
+Document Version : 4.0 (Research-Grade System Specification, Bug Fixes & Git Handover)
+Last Verified    : 2026-11-30
+Workspace Root   : c:\Users\balaj\OneDrive\Documents\IBM Mini Project\IBM Project Code\IBM Proj Final 30-11-2026 test\Proj Zip FIle\
 Python Runtime   : .venv/Scripts/python.exe (Python 3.13.5, Windows 64-bit)
 Truth Source     : Verified directly against source files, trained model artifacts,
                    generated analytics plots, and unit test execution outputs.
@@ -856,3 +856,67 @@ This detailed snapshot should enable any subsequent AI model or developer to und
   - CMD Command Delimiter Conflict: The title line contained '& Voice' and the echo line contained '| [U]', which Windows cmd.exe parsed as a shell command separator and a pipe operator, causing an immediate crash upon launch.
   - CMD Parenthesized Block Parser Conflict: Parenthesized 'if ( ... )' blocks containing words like 'not found!' triggered CMD's parser to interpret 'not' as an 'IF NOT' keyword ('not was unexpected at this time'), terminating the script before pause was reached.
   - Restructured both `run_standalone.bat` and `run_app.bat` to eliminate parenthesized blocks, replaced pipes/ampersands with forward slashes ('/'), used clean label-based jumps (`goto FOUND_PY`), and added mandatory pause on exit.
+
+================================================================================
+15. CURRENT WORKING BASELINE, GIT REPOSITORY & NEXT-PHASE HANDOVER (2026-11-30)
+================================================================================
+15.1 Quick-Start Summary for Any New AI Model / Developer:
+  - What This Project Is:
+      An offline-capable, real-time AI Sign-Language-to-Text and Voice Translator
+      for Windows (CPU-only TensorFlow + MediaPipe Tasks HandLandmarker/PoseLandmarker).
+      It supports:
+        1. `GRURecognizer` (`src/gru_recognizer.py`): 32-class ISL deep learning
+           model (`models/gru_sign_model.keras`, 95.69% val / 93.78% test accuracy).
+        2. `GestureRecognizer` (`src/gesture_recognizer.py`): 10-class rule-based
+           ASL fallback engine.
+        3. `NLPEngine` (`src/nlp_engine.py`): Converts gloss sequences into natural
+           English sentences using `IDIOMATIC_PATTERNS`, NLTK POS tagging, and
+           optional local `google/flan-t5-small`.
+        4. `TTSEngine` (`src/tts_engine.py`): Multi-tier Windows SAPI COM / pyttsx3 /
+           PowerShell SpeechSynthesizer with strict user-triggered speech.
+  - How to Run & Verify:
+      * Desktop HUD App : `run_standalone.bat` -> `.venv\Scripts\python.exe standalone_tracker.py`
+      * Web Dashboard   : `run_app.bat` -> `.venv\Scripts\python.exe -m streamlit run app.py`
+      * Unit Tests      : `.venv\Scripts\python.exe -m unittest tests.test_all_modules -v`
+                          (Last verified: 10/10 tests PASSED).
+
+15.2 GitHub Repository & Backup Baseline:
+  - Remote Origin : `https://github.com/balajipriyan16/Sign-Language-Project.git`
+  - Branch        : `main`
+  - Baseline Commit: `4327d1e` ("Working baseline: all bugs fixed, 95.69% val accuracy, launchers working", 211 files)
+  - Dependency Freeze: `requirements_working_freeze.txt` (exact `pip freeze` of working `.venv`)
+  - Excluded via `.gitignore` (kept locally, not pushed to GitHub):
+      * `.venv/`, `__pycache__/`, `.streamlit/secrets.toml`, `tmp/`, `*.log`
+      * Large raw/processed datasets (>100 MB GitHub file limit):
+        `data/Image Datas/`, `data/*.zip`, `data/processed/`, `data/raw/`
+
+15.3 Known Environment & Patch Caveats (Important Before Upgrading Packages):
+  - Streamlit `secrets.toml` Local Patch:
+      `C:\Users\balaj\.streamlit\secrets.toml` had a Windows PermissionError.
+      Project-level `.streamlit/config.toml` and `.streamlit/secrets.toml` were
+      added, `run_app.bat` sets `STREAMLIT_CONFIG_DIR`, and
+      `.venv\Lib\site-packages\streamlit\runtime\secrets.py` was patched to catch
+      `(FileNotFoundError, PermissionError, OSError)`. Reinstalling/upgrading
+      Streamlit will overwrite that site-packages patch.
+  - Camera Fallback & Standby:
+      `src/camera.py` tries DirectShow (`CAP_DSHOW`), MSMF (`CAP_MSMF`), and
+      `CAP_ANY` sequentially. If no webcam is connected, `standalone_tracker.py`
+      enters an interactive Standby UI (`[R]` to reconnect) rather than crashing.
+  - MediaPipe on Python 3.13.5:
+      `mediapipe==0.10.35` has no `mp.solutions` API; all landmark tracking uses
+      `mp.tasks.vision` (`data/hand_landmarker.task` and `data/pose_landmarker.task`).
+
+15.4 Next Planned Phase (Scaling to 500+ ISL Words via Video Datasets):
+  - Goal: Expand beyond the 32 static-image ISL classes to 500+ ISL words using
+    video datasets (e.g., `Exploration-Lab/CISLR` ~4,700 words on Hugging Face,
+    or `INCLUDE` 263 words by AI4Bharat).
+  - Recommended First Step Before Any New Edits:
+      Create a dedicated experiment branch so `main` (`4327d1e`) stays intact:
+        `git checkout -b exp-500-words`
+  - Architecture Readiness:
+      `SignLanguageGRU` (`(30, 126)` input) and `training/preprocess.py`
+      (`pack_canonical_hands`) already support temporal sequences. The next
+      implementation step once a video dataset is downloaded is updating
+      `training/prepare_dataset_full.py` to sample 30 evenly spaced frames per
+      video via `cv2.VideoCapture` and extract landmarks with `HandTracker(mode=True)`.
+================================================================================
